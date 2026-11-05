@@ -22,17 +22,19 @@ class _ExpressionEngine:
 
     def __evaluate(self, other, operator: Callable, operator_str: str):
         if hasattr(other, '__call__'):
-            return _Expression(lambda x: operator(self(x), other(x)), f'({self} {operator_str} {other})')
+            return _Expression(self, other, lambda x: operator(self(x), other(x)), f'({self} {operator_str} {other})')
         elif isinstance(other, (int, float)):
-            return _Expression(lambda x: operator(self(x), other), f'({self} {operator_str} {other})')
+            return _Expression(self, other, lambda x: operator(self(x), other), f'({self} {operator_str} {other})')
         else:
             raise ValueError(f'Cannot apply operator with {type(other)}')
 
 
 class _Expression(_ExpressionEngine):
-    def __init__(self, func: Callable, repr: str):
+    def __init__(self, fsa, fsb, func: Callable, repr: str):
         self.__func = func
         self.__str = repr
+        self.a = fsa
+        self.b = fsb
 
     def __call__(self, x) -> float:
         return self.__func(x)

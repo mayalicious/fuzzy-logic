@@ -14,13 +14,11 @@ class _TestMamdaniRuleEngine(unittest.TestCase):
     def setUp(self):
         """Set up test fixtures before each test method."""
         # Set configuration for t-norm and t-conorm
-        Config.tnorm = operators.minimum
-        Config.tconorm = operators.maximum
+        Config.tnorm = operators.TNorm.minimum
+        Config.tconorm = operators.TConorm.maximum
 
 
     def test_tipping_problem(self):
-        """Test the original tip calculation scenario from demo."""
-
         # Define universes
         quality = Universe('quality', np.arange(0, 11, 1))
         service = Universe('service', np.arange(0, 11, 1))
@@ -50,10 +48,11 @@ class _TestMamdaniRuleEngine(unittest.TestCase):
         fis.add_rule(rule_2)
         fis.add_rule(rule_3)
 
-        # Test inference with the original demo values
+        # Perform the inference
         lvar = LinguisticVariable(quality=6.5, service=9.8)
         result = fis.infer(lvar)
 
+        # Plot the membership functions and the aggregated output
         quality.plot()
         service.plot()
         tip.plot()
@@ -70,8 +69,8 @@ class _TestTSKRuleEngine(unittest.TestCase):
     def setUp(self):
         """Set up test fixtures before each test method."""
         # Set configuration for t-norm and t-conorm
-        Config.tnorm = operators.product
-        Config.tconorm = operators.probsum
+        Config.tnorm = operators.TNorm.product
+        Config.tconorm = operators.TConorm.probsum
 
 
     def test_tipping_problem(self):

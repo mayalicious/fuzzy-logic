@@ -4,6 +4,7 @@ import numpy as np
 from matplotlib import pyplot as plt
 
 from ._expressionengine import _ExpressionEngine, _Expression
+from .operators import PartitionError
 
 
 class LinguisticVariable:
@@ -41,7 +42,7 @@ class LinguisticVariable:
 
 
 class Universe(_ExpressionEngine):
-    __slots__ = ['_name', '_domain', '_sets']
+    __slots__ = ['_name', '_domain', '_sets', 'partition_error']
 
     def __init__(self, name: str, domain: np.ndarray):
         self._name: str = name
@@ -73,8 +74,15 @@ class Universe(_ExpressionEngine):
     def __setattr__(self, name, func: Callable):
         if name in self.__slots__:
             super().__setattr__(name, func)
+            return
+
+        assert str.isidentifier(name), f'Fuzzy Set name be an identifier, got {name}'
+        if not callable(func):
+            raise TypeError(f"Membership function for '{name}' must be callable, got {type(func)}")
+
+        if name in self._sets:
+            self._sets[name].func = func
         else:
-            assert str.isidentifier(name), f'Fuzzy Set name be an identifier, got {name}'
             self._sets[name] = _FuzzySet(self, name, func)
 
     def __getattr__(self, item):
@@ -87,11 +95,21 @@ class Universe(_ExpressionEngine):
             return False
         return all([
             self._name == other._name,
-            np.array_equal(self._domain, other._domain)
+            np.array_equal(self._domain, other._domain),
+            self._sets == other._sets
         ])
 
     def __repr__(self):
         return self._name
+
+    def __hash__(self):
+        return hash((self._name, tuple(self._domain)))
+
+    def get_partition_error(self, metric: Callable = PartitionError.mse) -> float:
+        total_membership = np.zeros_like(self._domain, dtype=float)
+        for fuzzy_set in self._sets.values():
+            total_membership += fuzzy_set(LinguisticVariable(**{self._name: self._domain}))
+        return metric(total_membership)
 
 
 class _FuzzySet(_ExpressionEngine):
@@ -108,6 +126,15 @@ class _FuzzySet(_ExpressionEngine):
 
     def __repr__(self):
         return str(self)
+
+    def __eq__(self, other):
+        if not isinstance(other, _FuzzySet):
+            return False
+        return all([
+            self.universe == other.universe,
+            self.name == other.name,
+            self.func == other.func
+        ])
 
     def _plot(self):
         x = self.universe.domain

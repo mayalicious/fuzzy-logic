@@ -6,12 +6,12 @@ from matplotlib import pyplot as plt
 from .structs import LinguisticVariable, Rule, _MamdaniRule, _TSKRule, Universe
 
 
-
 class RuleEngine(ABC):
-    def __init__(self):
+    def __init__(self, *universes: Universe):
         self.rules: list[Rule] = []
         self.activations: dict = {}
         self.crisp: float | None = None
+        self.universes: dict[str, Universe] = {universe.name: universe for universe in universes}
 
     def add_rule(self, rule: Rule):
         self.rules.append(rule)
@@ -30,8 +30,8 @@ class RuleEngine(ABC):
 
 
 class MamdaniRuleEngine(RuleEngine):
-    def __init__(self):
-        super().__init__()
+    def __init__(self, *universes: Universe):
+        super().__init__(*universes)
         self.agg: np.ndarray | None = None
         self._target: Universe | None = None
 

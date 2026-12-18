@@ -1,13 +1,24 @@
 from abc import ABC, abstractmethod
 
-import numpy as np
+import torch
+from torch import nn
 from matplotlib import pyplot as plt
 
-from .structs import LinguisticVariable, Rule, _MamdaniRule, _TSKRule, Universe
+from ._expressionengine import _Expression
+from .structs import LinguisticVariable, Rule, _FuzzySet, _MamdaniRule, _TSKRule, Universe
 
 
-class RuleEngine(ABC):
+def _collect_fuzzy_sets(node, found: dict):
+    if isinstance(node, _FuzzySet):
+        found[id(node)] = node
+    elif isinstance(node, _Expression):
+        _collect_fuzzy_sets(node.a, found)
+        _collect_fuzzy_sets(node.b, found)
+
+
+class RuleEngine(nn.Module, ABC):
     def __init__(self, *universes: Universe):
+        super().__init__()
         self.rules: list[Rule] = []
         self.activations: dict = {}
         self.crisp: float | None = None
@@ -16,8 +27,34 @@ class RuleEngine(ABC):
     def add_rule(self, rule: Rule):
         self.rules.append(rule)
 
+    def forward(self, x: LinguisticVariable) -> torch.Tensor:
+        return self.infer(x)
+
+    def named_parameters(self, prefix: str = '', recurse: bool = True, remove_duplicate: bool = True):
+        """Yield the parameters of all membership functions used by the engine.
+
+        Membership functions can be reassigned on a universe at any time, so they are
+        looked up on every call instead of being registered as submodules.
+        """
+        fuzzy_sets = {}
+        for universe in self.universes.values():
+            for fuzzy_set in universe._sets.values():
+                fuzzy_sets[id(fuzzy_set)] = fuzzy_set
+        for rule in self.rules:
+            _collect_fuzzy_sets(rule.p, fuzzy_sets)
+            _collect_fuzzy_sets(rule.q, fuzzy_sets)
+
+        seen = set()
+        for fuzzy_set in fuzzy_sets.values():
+            if not isinstance(fuzzy_set.func, nn.Module):
+                continue
+            for name, param in fuzzy_set.func.named_parameters():
+                if id(param) not in seen:
+                    seen.add(id(param))
+                    yield f'{prefix}{fuzzy_set}.{name}', param
+
     @abstractmethod
-    def infer(self, x: LinguisticVariable) -> float:
+    def infer(self, x: LinguisticVariable) -> torch.Tensor:
         pass
 
     @abstractmethod
@@ -32,15 +69,15 @@ class RuleEngine(ABC):
 class MamdaniRuleEngine(RuleEngine):
     def __init__(self, *universes: Universe):
         super().__init__(*universes)
-        self.agg: np.ndarray | None = None
+        self.agg: torch.Tensor | None = None
         self._target: Universe | None = None
 
     def _defuzz(self):
-        domain = self.rules[0].q.universe.domain
-        self.crisp = np.sum(self.agg * domain)/(np.sum(self.agg) + 1e-9)
+        domain = torch.as_tensor(self.rules[0].q.universe.domain, dtype=torch.float64)
+        self.crisp = torch.sum(self.agg * domain, dim=-1) / (torch.sum(self.agg, dim=-1) + 1e-9)
 
     def __aggregate(self):
-        self.agg = np.max([activation for activation in self.activations.values()], axis=0)
+        self.agg = torch.stack(list(self.activations.values())).amax(dim=0)
 
     def _compute_activations(self, x: LinguisticVariable):
         self.activations = {rule: rule(x) for rule in self.rules}
@@ -55,7 +92,7 @@ class MamdaniRuleEngine(RuleEngine):
 
         super().add_rule(rule)
 
-    def infer(self, x: LinguisticVariable) -> float:
+    def infer(self, x: LinguisticVariable) -> torch.Tensor:
         # Run rules
         self._compute_activations(x)
 
@@ -71,11 +108,13 @@ class MamdaniRuleEngine(RuleEngine):
         if self._target is None:
             raise ValueError('No target universe defined. Add rules before plotting.')
 
+        agg = self.agg.detach().numpy()
+        crisp = float(self.crisp.detach())
         plt.figure()
-        plt.fill_between(self._target._domain, self.agg, alpha=0.5, label='aggregation')
-        plt.plot(self._target._domain, self.agg)
-        plt.axvline(self.crisp, linestyle='--', label=f'crisp output')
-        plt.text(self.crisp+self.crisp*0.01, self._target._domain[0], f'{self.crisp:.2f}', horizontalalignment='left', verticalalignment='bottom', color='tab:blue', fontweight='bold')
+        plt.fill_between(self._target._domain, agg, alpha=0.5, label='aggregation')
+        plt.plot(self._target._domain, agg)
+        plt.axvline(crisp, linestyle='--', label=f'crisp output')
+        plt.text(crisp+crisp*0.01, self._target._domain[0], f'{crisp:.2f}', horizontalalignment='left', verticalalignment='bottom', color='tab:blue', fontweight='bold')
         plt.xlabel(self._target.name)
         plt.ylabel(f'{r"$\mu$"}({self._target.name})')
         plt.ylim(-0.1, 1.1)
@@ -85,10 +124,10 @@ class MamdaniRuleEngine(RuleEngine):
 
 
 class TSKRuleEngine(RuleEngine):
-    def __init__(self):
-        super().__init__()
+    def __init__(self, *universes: Universe):
+        super().__init__(*universes)
 
-    def infer(self, x: LinguisticVariable) -> float:
+    def infer(self, x: LinguisticVariable) -> torch.Tensor:
         self._compute_activations(x)
         self._defuzz(x)
         return self.crisp

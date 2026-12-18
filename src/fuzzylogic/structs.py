@@ -1,6 +1,7 @@
 from typing import Callable
 
 import numpy as np
+import torch
 from matplotlib import pyplot as plt
 
 from ._expressionengine import _ExpressionEngine, _Expression
@@ -13,8 +14,8 @@ class LinguisticVariable:
     def __init__(self, **kwargs):
         self._data = {}
         for key, value in kwargs.items():
-            if not isinstance(value, (int, float, np.ndarray)):
-                raise ValueError(f"Value for '{key}' must be a number or numpy array")
+            if not isinstance(value, (int, float, np.ndarray, torch.Tensor)):
+                raise ValueError(f"Value for '{key}' must be a number, numpy array or tensor")
             self._data[key] = value
 
     def __getattr__(self, name):
@@ -106,9 +107,9 @@ class Universe(_ExpressionEngine):
         return hash((self._name, tuple(self._domain)))
 
     def get_partition_error(self, metric: Callable = PartitionError.mse) -> float:
-        total_membership = np.zeros_like(self._domain, dtype=float)
+        total_membership = torch.zeros(len(self._domain), dtype=torch.float64)
         for fuzzy_set in self._sets.values():
-            total_membership += fuzzy_set(LinguisticVariable(**{self._name: self._domain}))
+            total_membership = total_membership + fuzzy_set(LinguisticVariable(**{self._name: self._domain}))
         return metric(total_membership)
 
 
@@ -139,7 +140,7 @@ class _FuzzySet(_ExpressionEngine):
     def _plot(self):
         x = self.universe.domain
         y = self(LinguisticVariable(**{self.universe.name: x}))
-        plt.plot(x, y, label=str(self))
+        plt.plot(x, torch.as_tensor(y).detach().numpy(), label=str(self))
 
 
 class Rule:
@@ -161,9 +162,12 @@ class _MamdaniRule(Rule):
         super().__init__(p, q)
         self.target = self.q.universe
 
-    def __call__(self, x: LinguisticVariable) -> np.ndarray:
+    def __call__(self, x: LinguisticVariable) -> torch.Tensor:
         x_q = LinguisticVariable(**{self.q.universe.name: self.q.universe.domain})
-        return np.fmin(self.p(x), self.q(x_q))
+        p = torch.as_tensor(self.p(x))
+        if p.dim() > 0:
+            p = p.unsqueeze(-1)  # batch of inputs -> (batch, 1) against the (domain,) consequent
+        return torch.minimum(p, self.q(x_q))
 
     def __str__(self):
         return f'IF {self.p} THEN {self.q}'

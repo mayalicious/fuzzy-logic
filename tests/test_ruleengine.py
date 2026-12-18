@@ -1,5 +1,6 @@
 import unittest
 import numpy as np
+import torch
 
 from fuzzylogic.ruleengine import TSKRuleEngine, MamdaniRuleEngine
 from fuzzylogic.memfunc import trimf
@@ -59,8 +60,8 @@ class _TestMamdaniRuleEngine(unittest.TestCase):
         fis.plot()
 
         # Validate the result
-        self.assertIsInstance(result, (float, np.floating))
-        self.assertAlmostEqual(result, 20.24, places=2)
+        self.assertIsInstance(result, torch.Tensor)
+        self.assertAlmostEqual(result.item(), 20.24, places=2)
 
 
 class _TestTSKRuleEngine(unittest.TestCase):
@@ -109,7 +110,7 @@ class _TestTSKRuleEngine(unittest.TestCase):
         service.plot()
 
         # Validate the result
-        self.assertIsInstance(result, (float, np.floating))
+        self.assertIsInstance(result, torch.Tensor)
 
 
 def create_test_suite():

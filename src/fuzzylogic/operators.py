@@ -1,4 +1,4 @@
-import numpy as np
+import torch
 
 
 # --------------------- #
@@ -7,6 +7,10 @@ import numpy as np
 
 _TNORM_STR = 'AND'
 _TCONORM_STR = 'OR'
+
+
+def _t(v):
+    return torch.as_tensor(v)
 
 
 # ----------------- #
@@ -18,30 +22,28 @@ class TNorm:
 
     @staticmethod
     def minimum(a, b):
-        return np.fmin(a, b)
+        return torch.minimum(_t(a), _t(b))
 
     @staticmethod
     def product(a, b):
-        return a * b
+        return _t(a) * _t(b)
 
     @staticmethod
     def lukasiewicz(a, b):
-        return np.fmax(0, a + b - 1)
+        return torch.clamp(_t(a) + _t(b) - 1, min=0)
 
     @staticmethod
     def drastic_tnorm(a, b):
-        if a >= 1.0:
-            return b
-        elif b >= 1.0:
-            return a
-        else:
-            return 0.0
+        a, b = torch.broadcast_tensors(_t(a), _t(b))
+        return torch.where(a >= 1.0, b, torch.where(b >= 1.0, a, torch.zeros_like(a)))
 
     @staticmethod
     def hamacher(a, b):
-        if a + b == 0:
-            return 0.0
-        return (a * b) / (a + b - a * b)
+        a, b = _t(a), _t(b)
+        den = a + b - a * b
+        # where den == 0 both inputs are 0, so the t-norm is 0 (also keeps gradients finite)
+        safe = torch.where(den == 0, torch.ones_like(den), den)
+        return torch.where(den == 0, torch.zeros_like(den), (a * b) / safe)
 
 
 # --------------------- #
@@ -53,27 +55,25 @@ class TConorm:
 
     @staticmethod
     def maximum(a, b):
-        return np.fmax(a, b)
+        return torch.maximum(_t(a), _t(b))
 
     @staticmethod
     def probsum(a, b):
+        a, b = _t(a), _t(b)
         return a + b - a * b
 
     @staticmethod
     def boundedsum(a, b):
-        return np.fmin(1, a + b)
+        return torch.clamp(_t(a) + _t(b), max=1)
 
     @staticmethod
     def drastic_tconorm(a, b):
-        if a <= 0.0:
-            return b
-        elif b <= 0.0:
-            return a
-        else:
-            return 1.0
+        a, b = torch.broadcast_tensors(_t(a), _t(b))
+        return torch.where(a <= 0.0, b, torch.where(b <= 0.0, a, torch.ones_like(a)))
 
     @staticmethod
     def einstein(a, b):
+        a, b = _t(a), _t(b)
         return (a + b) / (1 + a * b)
 
 
@@ -87,4 +87,4 @@ class PartitionError:
     @staticmethod
     def mse(mi):
         """Mean Squared Error (MSE) for partition-of-unity error"""
-        return np.mean(np.square(mi - 1))
+        return torch.mean(torch.square(_t(mi) - 1))
